@@ -261,3 +261,39 @@ object VacancySync {
             Intent(Intent.ACTION_VIEW, Uri.parse(item.url)),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+val metroPart = if (item.metro.isNotBlank()) " · м. ${item.metro}" else ""
+val notification = NotificationCompat.Builder(context, channelId)
+.setSmallIcon(android.R.drawable.ic_dialog_info)
+.setContentTitle("${item.title} — ${item.salaryText}")
+.setContentText("${item.employer}$metroPart (${item.source})")
+.setContentIntent(openIntent)
+.setAutoCancel(true)
+.build()
+manager.notify(item.id.hashCode(), notification)
+}
+}
+class VacancyWorker(
+context: Context,
+params: WorkerParameters,
+) : CoroutineWorker(context, params) {
+override suspend fun doWork(): Result =
+runCatching {
+VacancySync.runOnce(applicationContext, sendNotifications = true)
+Result.success()
+}.getOrElse {
+Result.retry()
+}
+}
+fun scheduleHourlyWatcher(context: Context) {
+val constraints = Constraints.Builder()
+.setRequiredNetworkType(NetworkType.CONNECTED)
+.build()
+val work = PeriodicWorkRequestBuilder(1, TimeUnit.HOURS)
+.setConstraints(constraints)
+.build()
+WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+"shift_job_hourly_watcher",
+ExistingPeriodicWorkPolicy.KEEP,
+work,
+)
+}
