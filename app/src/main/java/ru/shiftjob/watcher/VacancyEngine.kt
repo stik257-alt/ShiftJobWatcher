@@ -16,7 +16,7 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
@@ -261,7 +261,8 @@ object VacancySync {
             Intent(Intent.ACTION_VIEW, Uri.parse(item.url)),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-val metroPart = if (item.metro.isNotBlank()) " · м. ${item.metro}" else ""
+
+        val metroPart = if (item.metro.isNotBlank()) " · м. ${item.metro}" else ""
 val notification = NotificationCompat.Builder(context, channelId)
 .setSmallIcon(android.R.drawable.ic_dialog_info)
 .setContentTitle("${item.title} — ${item.salaryText}")
@@ -288,7 +289,11 @@ fun scheduleHourlyWatcher(context: Context) {
 val constraints = Constraints.Builder()
 .setRequiredNetworkType(NetworkType.CONNECTED)
 .build()
-val work = PeriodicWorkRequestBuilder(1, TimeUnit.HOURS)
+val work = PeriodicWorkRequest.Builder(
+VacancyWorker::class.java,
+1,
+TimeUnit.HOURS,
+)
 .setConstraints(constraints)
 .build()
 WorkManager.getInstance(context).enqueueUniquePeriodicWork(
