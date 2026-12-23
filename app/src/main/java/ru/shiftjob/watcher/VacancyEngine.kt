@@ -177,7 +177,7 @@ object VacancyStore {
 
         prefs.edit()
             .putString(KEY_ITEMS, arr.toString())
-            .putStringSet(KEY_SEEN, seen.takeLast(600).toSet())
+            .putStringSet(KEY_SEEN, seen.toList().takeLast(600).toSet())
             .apply()
 
         return merged to fresh
@@ -268,3 +268,6 @@ fun scheduleHourlyWatcher(context: Context) {
     WorkManager.getInstance(context).enqueueUniquePeriodicWork(
         "shift_job_hourly_watcher",
         ExistingPeriodicWorkPolicy.KEEP,
+             work,
+        )
+}
