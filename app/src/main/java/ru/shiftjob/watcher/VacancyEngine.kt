@@ -259,35 +259,38 @@ object VacancySync {
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("${item.title} — ${item.salaryText}")
             .setContentText("${item.employer}$metroPart (${item.source})")
-Используйте код с осторожностью.
 .setContentIntent(openIntent)
-.setAutoCancel(true)
-.build()
-manager.notify(item.id.hashCode(), notification)
+            .setAutoCancel(true)
+            .build()
+
+        manager.notify(item.id.hashCode(), notification)
+    }
 }
-}
+
 class VacancyWorker(
-context: Context,
-params: WorkerParameters,
+    context: Context,
+    params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
-override suspend fun doWork(): Result =
-runCatching {
-VacancySync.runOnce(applicationContext, sendNotifications = true)
-Result.success()
-}.getOrElse {
-Result.retry()
+
+    override suspend fun doWork(): Result =
+        runCatching {
+            VacancySync.runOnce(applicationContext, sendNotifications = true)
+            Result.success()
+        }.getOrElse {
+            Result.retry()
+        }
 }
-}
+
 fun scheduleHourlyWatcher(context: Context) {
-val constraints = Constraints.Builder()
-.setRequiredNetworkType(NetworkType.CONNECTED)
-.build()
-val work = PeriodicWorkRequestBuilder(1, TimeUnit.HOURS)
-.setConstraints(constraints)
-.build()
-WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-"shift_job_hourly_watcher",
-ExistingPeriodicWorkPolicy.KEEP,
-work,
-)
+    val constraints = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .build()
+    val work = PeriodicWorkRequestBuilder<VacancyWorker>(1, TimeUnit.HOURS)
+        .setConstraints(constraints)
+        .build()
+    WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+        "shift_job_hourly_watcher",
+        ExistingPeriodicWorkPolicy.KEEP,
+        work,
+    )
 }
