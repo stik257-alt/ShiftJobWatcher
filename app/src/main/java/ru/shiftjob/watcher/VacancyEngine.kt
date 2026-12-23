@@ -44,7 +44,7 @@ interface VacancySource {
 }
 
 private val SHIFT_1_3_RE = Regex(
-    """(сутк\w*\s*(/|через)\s*тр\w*|1\s*/\s*3|суточн\w*\s+график)""",
+    """(сутк\w*\s*(/|через)\s*тр\w*|1\s*/\s*3|суточн\w*\s+график|ONE_ON_THREE_OFF)""",
     RegexOption.IGNORE_CASE,
 )
 
@@ -66,6 +66,7 @@ class HhSource(
                 "дежурный техник OR инженер по эксплуатации OR техник по эксплуатации",
             )
             .addQueryParameter("area", "1")
+            .addQueryParameter("work_schedule_by_days", "ONE_ON_THREE_OFF")
             .addQueryParameter("salary", "100000")
             .addQueryParameter("currency_code", "RUR")
             .addQueryParameter("only_with_salary", "true")
@@ -76,8 +77,9 @@ class HhSource(
             .url(url)
             .header(
                 "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
             )
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
             .header("Accept-Language", "ru-RU,ru;q=0.9")
             .build()
 
@@ -87,7 +89,7 @@ class HhSource(
                 error("hh.ru вернул код ${response.code}: ${body.take(120)}")
             }
             val rawTemplate = stateRe.find(body)?.groupValues?.get(1)
-                ?: error("hh.ru не вернул блок вакансий (возможно, капча)")
+                ?: error("hh.ru не вернул блок вакансий (длина ответа ${body.length})")
 
             val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 Html.fromHtml(rawTemplate, Html.FROM_HTML_MODE_LEGACY).toString()
@@ -96,25 +98,18 @@ class HhSource(
                 Html.fromHtml(rawTemplate).toString()
             }
 
-            val items = JSONObject(decoded)
-                .optJSONObject("vacancySearchResult")
-                ?.optJSONArray("vacancies")
-                ?: return emptyList()
+            val root = JSONObject(decoded)
+            val searchResult = root.optJSONObject("vacancySearchResult")
+            val items = searchResult?.optJSONArray("vacancies")
+                ?: error("Нет vacancySearchResult.vacancies; ключи: ${root.keys().asSequence().take(8).joinToString()}")
 
             val result = mutableListOf<Vacancy>()
             for (i in 0 until items.length()) {
                 val obj = items.getJSONObject(i)
-                val rawJson = obj.toString()
-                val isShift13 = SHIFT_1_3_RE.containsMatchIn(rawJson) ||
-                    rawJson.contains("ONE_ON_THREE_OFF", ignoreCase = true)
-                if (!isShift13) continue
-
                 val comp = obj.optJSONObject("compensation")
                 val from = comp?.optString("from")?.filter(Char::isDigit)?.toIntOrNull() ?: 0
                 val to = comp?.optString("to")?.filter(Char::isDigit)?.toIntOrNull() ?: 0
-                if (from > 0 || to > 0) {
-                    if (maxOf(from, to) < 100_000) continue
-                }
+                if ((from > 0 || to > 0) && maxOf(from, to) < 100_000) continue
 
                 val grossSuffix = if (comp?.optBoolean("gross", false) == true) " до вычета" else " на руки"
                 val salaryLabel = if (from > 0 || to > 0) {
@@ -135,7 +130,7 @@ class HhSource(
                             .orEmpty()
                     }
                 val published = obj.optString("publicationTime").take(10)
-                val id = obj.optString("vacancyId")
+                val id = obj.optString("vacancyId").ifBlank { i.toString() }
                 val link = obj.optJSONObject("links")?.optString("desktop").orEmpty()
                     .ifBlank { "https://" + "hh.ru/vacancy/$id" }
 
@@ -150,7 +145,9 @@ class HhSource(
                     publishedAt = published,
                 )
             }
-            return result
+            return result.sortedByDescending { v ->
+                SHIFT_1_3_RE.containsMatchIn("${v.title} ${v.employer}")
+            }
         }
     }
 }
@@ -258,11 +255,10 @@ object VacancySync {
         val openIntent = PendingIntent.getActivity(
             context,
             item.id.hashCode(),
-            Intent(Intent.ACTION_VIEW, Uri.parse(item.url)),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val metroPart = if (item.metro.isNotBlank()) " · м. ${item.metro}" else ""
+Intent(Intent.ACTION_VIEW, Uri.parse(item.url)),
+PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+)
+val metroPart = if (item.metro.isNotBlank()) " · м. ${item.metro}" else ""
 val notification = NotificationCompat.Builder(context, channelId)
 .setSmallIcon(android.R.drawable.ic_dialog_info)
 .setContentTitle("${item.title} — ${item.salaryText}")
